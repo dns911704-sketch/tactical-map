@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TACTICAL OPERATION BRIEFING SYSTEM</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #030705;
+            font-family: 'Share Tech Mono', monospace; color: #00FF66;
+        }
+
+        #map { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+
+        .military-map {
+            filter: invert(100%) hue-rotate(180deg) brightness(40%) contrast(140%) saturate(60%);
+        }
+
+        .hud-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.4) 50%);
+            background-size: 100% 4px; z-index: 2; pointer-events: none;
+        }
+
+        .control-panel {
+            position: absolute; top: 20px; left: 20px; z-index: 3;
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        
+        .top-row { display: flex; gap: 10px; align-items: center; }
+        
+        .lang-panel {
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66;
+            padding: 5px; display: flex; gap: 5px;
+        }
+        
+        .lang-btn {
+            background: transparent; border: 1px solid transparent; color: rgba(0, 255, 102, 0.4);
+            font-family: 'Share Tech Mono', monospace; font-size: 0.85rem; font-weight: bold;
+            padding: 4px 10px; cursor: pointer; transition: all 0.2s ease;
+        }
+        
+        .lang-btn.active {
+            border-color: #00FF66; color: #00FF66; background: rgba(0, 255, 102, 0.15);
+            box-shadow: 0 0 8px rgba(0, 255, 102, 0.3);
+        }
+
+        .callsign-panel {
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66;
+            padding: 5px 10px; display: flex; align-items: center; gap: 8px;
+        }
+        
+        .callsign-label { font-size: 0.8rem; color: #00FFBB; }
+        
+        .callsign-input {
+            background: rgba(0, 30, 10, 0.6); border: 1px solid rgba(0, 255, 102, 0.5);
+            color: #00FF66; font-family: 'Share Tech Mono', monospace; font-size: 0.85rem;
+            padding: 3px 8px; width: 110px; outline: none; text-transform: uppercase;
+        }
+
+        .type-selector-panel {
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66;
+            padding: 8px 12px; display: flex; gap: 12px; align-items: center;
+        }
+        .type-title { font-size: 0.75rem; color: #00FFBB; font-weight: bold; margin-right: 2px; }
+        .type-option { display: flex; align-items: center; gap: 4px; font-size: 0.8rem; cursor: pointer; }
+        .type-option input { appearance: none; width: 10px; height: 10px; border: 1px solid #00FF66; border-radius: 50%; outline: none; margin: 0; cursor: pointer; }
+        .type-option input:checked { background: #00FF66; box-shadow: 0 0 4px #00FF66; }
+
+        .coordinate-input-panel {
+            position: absolute; top: 115px; left: 20px; z-index: 3; width: 240px;
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66; padding: 12px;
+            box-shadow: 0 0 10px rgba(0, 255, 102, 0.2);
+        }
+        .coord-header { font-size: 0.8rem; font-weight: bold; color: #00FFBB; margin-bottom: 8px; border-bottom: 1px solid rgba(0, 255, 102, 0.3); padding-bottom: 3px; }
+        .coord-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+        .coord-row label { font-size: 0.75rem; width: 35px; color: #00FF66; }
+        .coord-field {
+            background: rgba(0, 20, 5, 0.7); border: 1px solid rgba(0, 255, 102, 0.4);
+            color: #00FF66; font-family: 'Share Tech Mono', monospace; font-size: 0.8rem;
+            padding: 3px 6px; width: 100%; outline: none;
+        }
+        .coord-btn {
+            width: 100%; background: rgba(0, 255, 102, 0.15); border: 1px solid #00FF66;
+            color: #00FF66; font-family: 'Share Tech Mono', monospace; font-size: 0.8rem;
+            padding: 5px; cursor: pointer; font-weight: bold; transition: all 0.2s;
+        }
+        .coord-btn:hover { background: rgba(0, 255, 102, 0.3); box-shadow: 0 0 5px #00FF66; }
+
+        .briefing-panel {
+            position: absolute; top: 20px; right: 20px; width: 320px;
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66;
+            box-shadow: 0 0 15px rgba(0, 255, 102, 0.3); padding: 20px; z-index: 3;
+        }
+
+        .panel-header {
+            font-size: 1.1rem; font-weight: bold; border-bottom: 1px solid #00FF66;
+            padding-bottom: 5px; margin-bottom: 15px; display: flex; justify-content: space-between;
+        }
+
+        .briefing-text { font-size: 0.95rem; line-height: 1.6; min-height: 120px; white-space: pre-line; }
+        
+        .online-count {
+            margin-top: 15px; padding-top: 10px; border-top: 1px dashed rgba(0, 255, 102, 0.5);
+            font-size: 0.85rem; color: #00FFBB; display: flex; justify-content: space-between;
+        }
+
+        .comms-panel {
+            position: absolute; bottom: 20px; right: 20px; width: 320px; height: 150px;
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66;
+            padding: 15px; z-index: 3; display: flex; flex-direction: column;
+        }
+        
+        .comms-log {
+            flex-grow: 1; overflow-y: auto; font-size: 0.85rem; line-height: 1.4;
+            display: flex; flex-direction: column; justify-content: flex-end;
+        }
+        
+        .comms-msg { margin-bottom: 6px; animation: fadeIn 0.3s ease-in-out; }
+        .comms-sender { color: #FFCC00; font-weight: bold; }
+
+        .status-bar { 
+            position: absolute; bottom: 20px; left: 20px; 
+            background: rgba(4, 12, 8, 0.85); border: 1px solid #00FF66; 
+            padding: 10px 20px; z-index: 3; font-size: 0.85rem; line-height: 1.4;
+        }
+        
+        .blink { animation: blinker 1.2s linear infinite; }
+        @keyframes blinker { 50% { opacity: 0; } }
+
+        .tactical-marker {
+            width: 14px; height: 14px; background: #FF3333;
+            border: 2px solid #00FF66; border-radius: 50%; box-shadow: 0 0 8px #FF3333;
+        }
+        
+        .marker-label {
+            color: #00FF66; font-family: 'Share Tech Mono', monospace; font-size: 11px;
+            font-weight: bold; white-space: nowrap; position: absolute; top: -5px; left: 18px;
+            text-shadow: 1px 1px 2px #000;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #00FF66; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+    <div class="hud-overlay"></div>
+
+    <div class="control-panel">
+        <div class="top-row">
+            <div class="lang-panel">
+                <button id="btnEng" class="lang-btn active" onclick="changeLanguage('ENG')">ENG</button>
+                <button id="btnKor" class="lang-btn" onclick="changeLanguage('KOR')">KOR</button>
+            </div>
+            
+            <div class="callsign-panel">
+                <span id="lblCallsign" class="callsign-label">CALLSIGN:</span>
+                <input type="text" id="txtNickname" class="callsign-input" value="OPERATOR" maxlength="12" onchange="updateNickname()">
+            </div>
+        </div>
+
+        <div class="type-selector-panel">
+            <span id="lblMarkerType" class="type-title">MARKER TYPE:</span>
+            <label class="type-option"><input type="radio" name="markerType" value="INF" checked> INF</label>
+            <label class="type-option"><input type="radio" name="markerType" value="ARMR"> ARMR</label>
+            <label class="type-option"><input type="radio" name="markerType" value="HQ"> HQ</label>
+            <label class="type-option"><input type="radio" name="markerType" value="RECON"> RECON</label>
+        </div>
+    </div>
+
+    <div class="coordinate-input-panel">
+        <div id="lblCoordHeader" class="coord-header">MANUAL GRID TARGETING</div>
+        <div class="coord-row">
+            <label>LAT:</label>
+            <input type="number" id="inputLat" class="coord-field" placeholder="36.5000" step="0.0001">
+        </div>
+        <div class="coord-row">
+            <label>LNG:</label>
+            <input type="number" id="inputLng" class="coord-field" placeholder="127.8000" step="0.0001">
+        </div>
+        <button id="btnCoordSubmit" class="coord-btn" onclick="plotManualCoordinate()">DEPLOY WAYPOINT</button>
+    </div>
+
+    <div class="briefing-panel">
+        <div class="panel-header">
+            <span>SYS_STATUS: ONLINE</span>
+            <span class="blink">●</span>
+        </div>
+        <div id="briefing" class="briefing-text">SYSTEM INITIATING...</div>
+        
+        <div class="online-count">
+            <span id="lblNetUsers">NET_USERS: CONNECTED</span>
+            <span id="userCount" style="font-weight: bold; color: #FF3333;">[1 ACTIVE]</span>
+        </div>
+    </div>
+
+    <div class="comms-panel">
+        <div class="panel-header" style="font-size:0.85rem; margin-bottom:8px; padding-bottom:2px;">
+            <span id="lblCommsTitle">TACTICAL COMMS LOG</span>
+        </div>
+        <div id="commsLog" class="comms-log"></div>
+    </div>
+
+    <div id="statusBar" class="status-bar">
+        [CLICK] PLOT WAYPOINT <br>
+        [BACKSPACE] REMOVE LAST MARK <br>
+        [R] RESET ALL DATA
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        let currentLang = 'ENG'; 
+        let myNickname = 'OPERATOR';
+        let activeUserCount = 1;
+        let lastBriefingType = 'init';
+        let lastMarkerInfo = { count: 0, lat: 0, lng: 0, distance: 0, type: 'INF' };
+        
+        let map = null;
+        let markersArray = [];
+        let circlesArray = []; 
+        let polylinesArray = []; // 다중 경로 제어를 위해 배열 구조로 업그레이드
+
+        const firebaseConfig = { databaseURL: "https://tactical-hud-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        
+        const connectionsRef = db.ref(".info/connected");
+        const userCounterRef = db.ref("online_users_count");
+        const waypointsRef = db.ref("tactical_waypoints"); 
+        const commsRef = db.ref("tactical_comms");         
+
+        const langPack = {
+            ENG: {
+                netUsers: "NET_USERS: CONNECTED",
+                commsTitle: "TACTICAL COMMS LOG",
+                statusBar: "[CLICK] PLOT WAYPOINT <br>[BACKSPACE] REMOVE LAST MARK <br>[R] RESET ALL DATA",
+                activeSuffix: " ACTIVE",
+                userSuffix: "",
+                lblCallsign: "CALLSIGN:",
+                lblMarkerType: "MARKER TYPE:",
+                coordHeader: "MANUAL GRID TARGETING",
+                coordBtn: "DEPLOY WAYPOINT",
+                initBriefing: "STATUS: GLOBAL TACTICAL NETWORK ACTIVE\nTHEATER: KOREA THEATER OF OPERATIONS\nTRACKING: MONITORING RECON GRID\n\nOPERATIONAL BRIEF:\nDEPLOY MARKS VIA INTERACTIVE SCREEN OR MANUAL INPUT.\nHUD WILL COMPUTE THE OPTIMAL MARCH ROUTE AND COMBAT LINES BETWEEN CAPTURED SECTORS.\n\n[AWAITING COMMAND SELECTION...]"
+            },
+            KOR: {
+                netUsers: "작전 네트워크 상태: 연결됨", 
+                commsTitle: "실시간 전술 무전 로그", 
+                statusBar: "[클릭] 전술 웨이포인트 배치 <br>[백스페이스] 직전 좌표 파기 <br>[R] 전술 데이터 포맷",
+                activeSuffix: "명 작전 가동 중", 
+                userSuffix: "오퍼레이터 ", 
+                lblCallsign: "호출부호:", 
+                lblMarkerType: "마커 유형:",
+                coordHeader: "전술 좌표 수동 입력", 
+                coordBtn: "지오 웨이포인트 배치", 
+                initBriefing: "작전 상태: 사령부 전술 네트워크 가동\n작전 구역: 한반도 전역 작전 화면\n\n운영 지침:\n화면 클릭 또는 수동 좌표 입력을 통해 경로를 할당하십시오.\n작전 구역 간의 최적 기동 배치선 및 누적 작전 실거리를 실시간 연산합니다.\n\n[오퍼레이터 전술 명령 대기 중...]"
+            }
+        };
+
+        window.onload = function() {
+            map = L.map('map', { zoomControl: false, attributionControl: false }).setView([36.3, 127.8], 7);
+            L.DomUtil.addClass(map.getContainer(), 'military-map');
+            L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 18 }).addTo(map);
+
+            fetch('https://ipapi.co/json/')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.latitude && data.longitude) {
+                        map.flyTo([data.latitude, data.longitude], 11, { animate: true, duration: 2.5 });
+                    }
+                }).catch(() => {});
+
+            updateBriefingPanel('init');
+            setupRealtimeUserTracker(); 
+            setupFirebaseDataSync(); 
+
+            map.on('click', function(e) {
+                const selectedType = document.querySelector('input[name="markerType"]:checked').value;
+                pushWaypointToFirebase(e.latlng.lat, e.latlng.lng, selectedType);
+            });
+
+            setupKeyboardShortcuts();
+        };
+
+        function calculateTotalRouteDistance(latlngs) {
+            let total = 0;
+            for (let i = 0; i < latlngs.length - 1; i++) {
+                total += latlngs[i].distanceTo(latlngs[i+1]);
+            }
+            return total / 1000;
+        }
+
+        function plotManualCoordinate() {
+            const latField = document.getElementById("inputLat");
+            const lngField = document.getElementById("inputLng");
+            const lat = parseFloat(latField.value);
+            const lng = parseFloat(lngField.value);
+
+            if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+                alert(currentLang === 'ENG' ? "INVALID TACTICAL COORDINATES." : "올바른 전술 좌표가 아닙니다.");
+                return;
+            }
+
+            map.panTo([lat, lng]);
+            const selectedType = document.querySelector('input[name="markerType"]:checked').value;
+            pushWaypointToFirebase(lat, lng, selectedType);
+
+            latField.value = "";
+            lngField.value = "";
+        }
+
+        function pushWaypointToFirebase(lat, lng, type) {
+            waypointsRef.push({
+                lat: lat,
+                lng: lng,
+                type: type,
+                timestamp: firebase.database.ServerValue.TIMESTAMP,
+                operator: myNickname
+            });
+
+            const hqMsg = currentLang === 'ENG' ? 
+                `Deploying [${type}] unit track on data grid.` : 
+                `[${type}] 부대 작전 좌표를 네트워크에 전송합니다.`;
+            sendCommsMessage(myNickname, hqMsg);
+        }
+
+        function setupFirebaseDataSync() {
+            waypointsRef.on("value", function(snapshot) {
+                // 기존 마커, 원, 선 그래픽 일괄 제거
+                markersArray.forEach(m => map.removeLayer(m));
+                circlesArray.forEach(c => map.removeLayer(c));
+                polylinesArray.forEach(p => map.removeLayer(p));
+                
+                markersArray = [];
+                circlesArray = [];
+                polylinesArray = [];
+                
+                // 💥 고정 완료: 각 타입별 독립 경로 배열 분리 생성
+                let infPath = [];   
+                let reconPath = []; 
+                let totalCount = 0;
+                let lastLat = 0, lastLng = 0, lastType = 'INF';
+
+                snapshot.forEach(function(child) {
+                    const data = child.val();
+                    totalCount++;
+                    
+                    const point = L.latLng(data.lat, data.lng);
+                    lastLat = data.lat; lastLng = data.lng; lastType = data.type;
+
+                    // 💥 고정 완료: 타입에 매칭되는 경로 배열에만 삽입하도록 분류
+                    if(data.type === 'INF') {
+                        infPath.push(point);
+                    } else if(data.type === 'RECON') {
+                        reconPath.push(point);
+                    }
+
+                    const customIcon = L.divIcon({
+                        html: `<div class="tactical-marker"></div><div class="marker-label">W-0${totalCount} [${data.type}]</div>`,
+                        className: 'custom-tactical-icon', iconSize: [14, 14], iconAnchor: [7, 7]
+                    });
+
+                    const marker = L.marker([data.lat, data.lng], { icon: customIcon }).addTo(map);
+                    markersArray.push(marker);
+
+                    if(data.type === 'HQ' || data.type === 'ARMR') {
+                        const circleColor = data.type === 'HQ' ? '#00FFBB' : '#FF3333';
+                        const radiusCircle = L.circle([data.lat, data.lng], {
+                            color: circleColor, weight: 1, fillColor: circleColor, fillOpacity: 0.15, radius: 3000
+                        }).addTo(map);
+                        circlesArray.push(radiusCircle);
+                    }
+                });
+
+                // 💥 고정 완료: INF 부대 독립선 생성 (초록색 대시선)
+                if (infPath.length > 1) {
+                    let pInf = L.polyline(infPath, { color: '#00FF66', weight: 3, dashArray: '6, 6', lineJoin: 'round' }).addTo(map);
+                    polylinesArray.push(pInf);
+                }
+                // 💥 고정 완료: RECON 부대 독립선 생성 (하늘색 정밀 대시선)
+                if (reconPath.length > 1) {
+                    let pRecon = L.polyline(reconPath, { color: '#00FFFF', weight: 3, dashArray: '2, 5', lineJoin: 'round' }).addTo(map);
+                    polylinesArray.push(pRecon);
+                }
+
+                // 💥 고정 완료: 마지막에 조작한 부대 종류에 맞추어 개별 거리 연산
+                const infKM = calculateTotalRouteDistance(infPath);
+                const reconKM = calculateTotalRouteDistance(reconPath);
+                const currentDistance = (lastType === 'RECON') ? reconKM : infKM;
+                
+                if(totalCount > 0) {
+                    updateBriefingPanel('add', { count: totalCount, lat: lastLat, lng: lastLng, distance: currentDistance, type: lastType });
+                } else {
+                    updateBriefingPanel('init');
+                }
+            });
+
+            commsRef.limitToLast(15).on("child_added", function(snapshot) {
+                const data = snapshot.val();
+                renderCommsLog(data.sender, data.text);
+            });
+        }
+
+        function sendCommsMessage(sender, text) {
+            commsRef.push({ sender: sender, text: text, timestamp: firebase.database.ServerValue.TIMESTAMP });
+        }
+
+        function setupRealtimeUserTracker() {
+            connectionsRef.on("value", function(snap) {
+                if (snap.val() === true) {
+                    const myConnRef = userCounterRef.push(true);
+                    myConnRef.onDisconnect().remove();
+                }
+            });
+
+            userCounterRef.on("value", function(snap) {
+                activeUserCount = snap.numChildren();
+                if(activeUserCount < 1) activeUserCount = 1;
+                document.getElementById("userCount").innerHTML = `[${langPack[currentLang].userSuffix}${activeUserCount}${langPack[currentLang].activeSuffix}]`;
+            });
+        }
+
+        window.updateNickname = function() {
+            const inputVal = document.getElementById("txtNickname").value.trim().toUpperCase();
+            if(inputVal === "") return;
+            const oldName = myNickname;
+            myNickname = inputVal;
+
+            const renameMsg = currentLang === 'ENG' ? 
+                `Operator changed sign: [${oldName}] -> [${myNickname}].` : 
+                `오퍼레이터 호출부호 변경됨: [${oldName}] → [${myNickname}].`;
+            sendCommsMessage("SYS", renameMsg);
+        };
+
+        window.updateBriefingPanel = function(type, info = null) {
+            lastBriefingType = type;
+            if(info) lastMarkerInfo = info;
+
+            const briefEl = document.getElementById('briefing');
+            if(type === 'init') {
+                briefEl.innerHTML = langPack[currentLang].initBriefing;
+            } else if(type === 'add') {
+                if(currentLang === 'ENG') {
+                    briefEl.innerHTML = `[TACTICAL WAYPOINT RECORD]\nMARKER: W-0${lastMarkerInfo.count}\nTYPE_IDENT: [${lastMarkerInfo.type}]\nGRID_LAT: ${lastMarkerInfo.lat.toFixed(4)}° N\nGRID_LNG: ${lastMarkerInfo.lng.toFixed(4)}° E\n\n[LINE ANALYTICS]\nTOTAL_MARCH_RANGE: ${lastMarkerInfo.distance.toFixed(2)} KM`;
+                } else {
+                    briefEl.innerHTML = `[전술 상태 기록]\n식별 번호: [${lastMarkerInfo.type}] W-0${lastMarkerInfo.count}\n위도: ${lastMarkerInfo.lat.toFixed(4)}° N\n경도: ${lastMarkerInfo.lng.toFixed(4)}° E\n\n[기동 배치선 연산]\n해당 부대 누적 거리: ${lastMarkerInfo.distance.toFixed(2)} KM`;
+                }
+            }
+        };
+
+        window.changeLanguage = function(lang) {
+            if (currentLang === lang) return;
+            currentLang = lang;
+
+            document.getElementById('btnEng').classList.toggle('active', lang === 'ENG');
+            document.getElementById('btnKor').classList.toggle('active', lang === 'KOR');
+
+            document.getElementById('lblNetUsers').innerHTML = langPack[lang].netUsers;
+            document.getElementById('lblCommsTitle').innerHTML = langPack[lang].commsTitle;
+            document.getElementById('lblCallsign').innerHTML = langPack[lang].lblCallsign;
+            document.getElementById('lblMarkerType').innerHTML = langPack[lang].lblMarkerType;
+            document.getElementById('statusBar').innerHTML = langPack[lang].statusBar;
+            document.getElementById('lblCoordHeader').innerHTML = langPack[lang].coordHeader;
+            document.getElementById('btnCoordSubmit').innerHTML = langPack[lang].coordBtn;
+            
+            document.getElementById("userCount").innerHTML = `[${langPack[lang].userSuffix}${activeUserCount}${langPack[lang].activeSuffix}]`;
+            updateBriefingPanel(lastBriefingType);
+        };
+
+        function renderCommsLog(sender, text) {
+            const log = document.getElementById("commsLog");
+            const msgDiv = document.createElement("div");
+            msgDiv.className = "comms-msg";
+            msgDiv.innerHTML = `<span class="comms-sender">[${sender}]:</span> ${text}`;
+            log.appendChild(msgDiv);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function setupKeyboardShortcuts() {
+            document.addEventListener('keydown', function(event) {
+                if(["txtNickname", "inputLat", "inputLng"].includes(document.activeElement.id)) return;
+
+                if (event.key === 'Backspace' || event.key === 'Delete') {
+                    waypointsRef.limitToLast(1).once("value", function(snapshot) {
+                        snapshot.forEach(function(child) {
+                            child.ref.remove();
+                        });
+                    });
+                    const rmMsg = currentLang === 'ENG' ? "Aborting last grid point." : "직전 좌표를 파기합니다.";
+                    sendCommsMessage(myNickname, rmMsg);
+                }
+
+                if (event.key === 'r' || event.key === 'R') {
+                    waypointsRef.remove();
+                    const rstMsg = currentLang === 'ENG' ? "Grid cleared completely." : "전술 네트워크 리셋 및 데이터 포맷.";
+                    sendCommsMessage(myNickname, rstMsg);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
